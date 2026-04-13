@@ -1,160 +1,478 @@
 import './App.css'
-import { useState, useRef, useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+
+const REQUESTS_STORAGE_KEY = 'dog_boarding_requests_v1'
+const ADMIN_PASSWORD = 'mom-admin'
+
+function calculateStayPricing(startDate, endDate, numberOfDogs) {
+  const start = new Date(startDate)
+  const end = new Date(endDate)
+
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return { error: 'Please enter a valid start and end date.' }
+  }
+
+  const diffMs = end - start
+  if (diffMs < 0) {
+    return { error: 'The end date must be after the start date.' }
+  }
+
+  const totalHours = diffMs / (1000 * 60 * 60)
+  const days = Math.floor(totalHours / 24)
+  const hours = Math.round(totalHours % 24)
+
+  let partialDayPrice = 0
+  if (hours > 0 && hours <= 5) {
+    partialDayPrice = 50
+  } else if (hours > 5) {
+    partialDayPrice = 60
+  }
+
+  const singleDogPrice = partialDayPrice + days * 70
+  const additionalDogs = Math.max(0, numberOfDogs - 1)
+  const totalPrice = singleDogPrice + additionalDogs * (singleDogPrice / 2)
+
+  let dayPrice = days * 70
+  for (let i = 0; i < additionalDogs; i += 1) {
+    dayPrice += days * 35
+  }
+
+  let hourPrice = partialDayPrice
+  if (hours > 0 && hours <= 5) {
+    hourPrice += additionalDogs * 25
+  } else if (hours > 5) {
+    hourPrice += additionalDogs * 30
+  }
+
+  return {
+    days,
+    hours,
+    dayPrice,
+    hourPrice,
+    totalPrice,
+    error: '',
+  }
+}
+
+function toLocalDateTimeInputValue(date = new Date()) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16)
+}
+
+function formatDate(dateString) {
+  return new Date(dateString).toLocaleString()
+}
 
 function App() {
-  const dateTimeLocalNow = new Date(
-    new Date().getTime() - new Date().
-    getTimezoneOffset() * 60_000
-  )
-   .toISOString()
-   .slice(0, 16);
-  
-  const [dateOne, setDateOne] = useState(dateTimeLocalNow);
-  const [dateTwo, setDateTwo] = useState(dateTimeLocalNow);
-  const [price, setPrice] = useState(0);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [numDays, setNumDays] = useState(0);
-  const [numHours, setNumHours] = useState(0);
-  const [numDogsInput, setNumDogsInput] = useState("1");
-  const myElementRef = useRef(null);
+  const now = toLocalDateTimeInputValue()
 
-  const [dayPrice, setDayPrice] = useState(0);
-  const [hourPrice, setHourPrice] = useState(0);
+  const [activePage, setActivePage] = useState('book')
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [adminPasswordInput, setAdminPasswordInput] = useState('')
+  const [adminError, setAdminError] = useState('')
+
+  const [requests, setRequests] = useState([])
+  const [bookingSuccessMessage, setBookingSuccessMessage] = useState('')
+
+  const [formState, setFormState] = useState({
+    startDate: now,
+    endDate: now,
+    numDogs: '1',
+    ownerName: '',
+    ownerPhone: '',
+    ownerEmail: '',
+    dogNames: '',
+    notes: '',
+  })
+
+  const [legacyDateOne, setLegacyDateOne] = useState(now)
+  const [legacyDateTwo, setLegacyDateTwo] = useState(now)
+  const [legacyNumDogsInput, setLegacyNumDogsInput] = useState('1')
+  const [legacyResult, setLegacyResult] = useState(null)
 
   useEffect(() => {
-    if (price !== 0 && myElementRef.current) {
-      myElementRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }, [price]);
-
-  const handleSubmit = (event) => {
-    event.preventDefault();
-
-    const start = new Date(dateOne);
-    const end = new Date(dateTwo);
-
-    const diffMs = end - start;
-
-    if (diffMs < 0) {
-      console.log("End date is before start date.");
-      setErrorMsg("The second date must come after the first, please try again.");
-      setPrice(0);
-      return;
+    const raw = localStorage.getItem(REQUESTS_STORAGE_KEY)
+    if (!raw) {
+      return
     }
 
-    const totalHours = diffMs / (1000 * 60 * 60); // milliseconds to hours
-    const days = Math.floor(totalHours / 24);
-    const hours = Math.round(totalHours % 24);
-
-    setNumDays(days);
-    setNumHours(hours);
-
-    console.log(`Date One: ${dateOne}, Date Two: ${dateTwo}`);
-    console.log(`Total duration: ${days} days and ${hours} hours`);
-
-    let partialDayPrice = 0;
-    if (hours > 0 && hours <= 5) {
-      partialDayPrice = 50;
-    } else if (hours > 5) {
-      partialDayPrice = 60;
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        setRequests(parsed)
+      }
+    } catch {
+      setRequests([])
     }
+  }, [])
 
-    // Calculate the price
-    const singleDogPrice = (partialDayPrice + (days * 70));
-    const multiDogPrice = singleDogPrice  + ((Number(numDogsInput) - 1) * (singleDogPrice / 2));
+  useEffect(() => {
+    localStorage.setItem(REQUESTS_STORAGE_KEY, JSON.stringify(requests))
+  }, [requests])
 
+  const bookingPricing = useMemo(
+    () =>
+      calculateStayPricing(
+        formState.startDate,
+        formState.endDate,
+        Number(formState.numDogs || 1),
+      ),
+    [formState.startDate, formState.endDate, formState.numDogs],
+  )
 
-    let multiDogDayPrice = days * 70;
-    for (let i = 0; i < Number(numDogsInput) - 1; i++) {
-      multiDogDayPrice += days * 35;
-    }
-    setDayPrice(multiDogDayPrice);
+  const acceptedRequests = useMemo(
+    () =>
+      requests
+        .filter((request) => request.status === 'accepted')
+        .sort((a, b) => new Date(a.startDate) - new Date(b.startDate)),
+    [requests],
+  )
 
-    let multiDogHourPrice = partialDayPrice;
-    if (hours > 0 && hours <= 5) {
-      multiDogHourPrice += (Number(numDogsInput) - 1) * 25;
-    } else if (hours > 5) {
-      multiDogHourPrice += (Number(numDogsInput) - 1) * 30;
-    }
-    setHourPrice(multiDogHourPrice);
+  const pendingRequests = useMemo(
+    () => requests.filter((request) => request.status === 'pending'),
+    [requests],
+  )
 
-
-
-    setPrice(multiDogPrice);
-    setErrorMsg("");
+  function updateForm(field, value) {
+    setFormState((current) => ({ ...current, [field]: value }))
   }
-  
+
+  function handleBookingSubmit(event) {
+    event.preventDefault()
+    setBookingSuccessMessage('')
+
+    if (bookingPricing.error) {
+      return
+    }
+
+    if (!formState.ownerName.trim() || !formState.ownerPhone.trim() || !formState.ownerEmail.trim()) {
+      return
+    }
+
+    const request = {
+      id: Date.now(),
+      startDate: formState.startDate,
+      endDate: formState.endDate,
+      numDogs: Number(formState.numDogs),
+      ownerName: formState.ownerName.trim(),
+      ownerPhone: formState.ownerPhone.trim(),
+      ownerEmail: formState.ownerEmail.trim(),
+      dogNames: formState.dogNames.trim(),
+      notes: formState.notes.trim(),
+      totalPrice: bookingPricing.totalPrice,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    }
+
+    setRequests((current) => [request, ...current])
+    setBookingSuccessMessage('Your stay request was submitted. We will review it shortly.')
+    setFormState({
+      startDate: now,
+      endDate: now,
+      numDogs: '1',
+      ownerName: '',
+      ownerPhone: '',
+      ownerEmail: '',
+      dogNames: '',
+      notes: '',
+    })
+  }
+
+  function handleAdminLogin(event) {
+    event.preventDefault()
+    if (adminPasswordInput === ADMIN_PASSWORD) {
+      setIsAdmin(true)
+      setAdminError('')
+      setActivePage('requests')
+      return
+    }
+    setAdminError('Incorrect admin password.')
+  }
+
+  function updateRequestStatus(requestId, status) {
+    setRequests((current) =>
+      current.map((request) =>
+        request.id === requestId ? { ...request, status, updatedAt: new Date().toISOString() } : request,
+      ),
+    )
+  }
+
+  function handleLegacySubmit(event) {
+    event.preventDefault()
+    const result = calculateStayPricing(legacyDateOne, legacyDateTwo, Number(legacyNumDogsInput || 1))
+    setLegacyResult(result)
+  }
 
   return (
-    <>
-      <div className="text-[50px] text-center mt-10">Doggy Daycare Price Calculator</div>
-      <div className='flex justify-center items-center'>
-        <div className='flex justify-center text-2xl m-5 p-2 text-left w-sm outline'>
-          Pricing: <br></br>
-          For 1 Dog: <br></br>
-          $70 for each 24 hour stay <br></br>
-          $60 for stay longer than 5 hours <br></br>
-          $50 for stay 5 hours or less <br></br>
-          Multiple Dog Pricing: <br></br>
-          Each dog after the first is charged at half price ($35, $30, and $25)
+    <div className="app-shell">
+      <header className="top-nav">
+        <div>
+          <h1>Happy Tails Boarding</h1>
+          <p>Book dog stays, track requests, and manage your calendar.</p>
         </div>
-      </div>
-      
+        <div className="tab-row">
+          <button type="button" className={activePage === 'book' ? 'active' : ''} onClick={() => setActivePage('book')}>
+            Book a Stay
+          </button>
+          <button type="button" className={activePage === 'legacy' ? 'active' : ''} onClick={() => setActivePage('legacy')}>
+            Legacy Calculator
+          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              className={activePage === 'requests' ? 'active' : ''}
+              onClick={() => setActivePage('requests')}
+            >
+              Requests
+            </button>
+          )}
+        </div>
+      </header>
 
-      <form onSubmit={handleSubmit} className="flex flex-col text-center m-5">
-        <div className='text-[30px] m-5'>Enter the number of pets staying:</div>
-        <div className='flex justify-center w-full'>
-          <input
-            type="number"
-            min={1}
-            className="border rounded-lg border-gray-300 p-2 text-center w-24"
-            value={numDogsInput}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val === "" || /^[0-9]+$/.test(val)) {
-                setNumDogsInput(val);
-              }
-            }}
-            onBlur={() => {
-              // If input is cleared or invalid, reset to 1
-              if (numDogsInput === "" || Number(numDogsInput) < 1) {
-                setNumDogsInput("1");
-              }
-            }}
-          />
-        </div>
-        
-        <div className='text-[30px] m-5'>Enter the dates and times of the stay:</div>
-        <div className='text-center space-x-16 m-5'>
-          <input
-            type="datetime-local"
-            className="rounded-md border border-gray-300 p-2 m-5"
-            value={dateOne}
-            onChange={(e) => setDateOne(e.target.value)}
-          />
-          <input
-            type="datetime-local"
-            className="rounded-md border border-gray-300 p-2"
-            value={dateTwo}
-            onChange={(e) => setDateTwo(e.target.value)}
-          />
-        </div>
-        <div className='text-center text-2xl text-red-500'>{errorMsg}</div>
+      {activePage === 'book' && (
+        <main className="page-grid">
+          <section className="card">
+            <h2>Request a Dog Stay</h2>
+            <p>Enter your dates and owner details, then submit your boarding request.</p>
 
-        <div className='flex justify-center'>
-          <button type="submit" className='bg-blue-500 hover:bg-blue-700 text-white py-2 px-4 rounded m-5 w-24'>Submit</button>
-        </div>
-      </form>
+            <form className="form-grid" onSubmit={handleBookingSubmit}>
+              <label>
+                Visit start
+                <input
+                  type="datetime-local"
+                  value={formState.startDate}
+                  onChange={(event) => updateForm('startDate', event.target.value)}
+                  required
+                />
+              </label>
 
-      <div className='text-center text-3xl' ref={myElementRef}>{price != 0 ? <div className="flex flex-row space-x-2 justify-center"><p>Total Price: </p><p className='font-bold'>${price}</p></div> : <p></p>}</div>
-      
-      {price != 0 && <div className='text-center text-2xl m-10'>
-        <div className='text-2xl font-bold m-2'>Total Stay Time Breakdown</div>
-        <div>Days: {numDays} = ${dayPrice}</div>
-        <div>Hours: {numHours} = ${hourPrice}</div>
-        <div>Total: ${price}</div>
-      </div>}
-    </>
+              <label>
+                Visit end
+                <input
+                  type="datetime-local"
+                  value={formState.endDate}
+                  onChange={(event) => updateForm('endDate', event.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Number of dogs
+                <input
+                  type="number"
+                  min="1"
+                  value={formState.numDogs}
+                  onChange={(event) => updateForm('numDogs', event.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Owner name
+                <input
+                  type="text"
+                  value={formState.ownerName}
+                  onChange={(event) => updateForm('ownerName', event.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Owner phone
+                <input
+                  type="tel"
+                  value={formState.ownerPhone}
+                  onChange={(event) => updateForm('ownerPhone', event.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Owner email
+                <input
+                  type="email"
+                  value={formState.ownerEmail}
+                  onChange={(event) => updateForm('ownerEmail', event.target.value)}
+                  required
+                />
+              </label>
+
+              <label>
+                Dog names
+                <input
+                  type="text"
+                  placeholder="Example: Daisy, Max"
+                  value={formState.dogNames}
+                  onChange={(event) => updateForm('dogNames', event.target.value)}
+                />
+              </label>
+
+              <label>
+                Notes for caregiver
+                <textarea
+                  rows="3"
+                  value={formState.notes}
+                  onChange={(event) => updateForm('notes', event.target.value)}
+                />
+              </label>
+
+              <button className="primary-btn" type="submit">
+                Submit Request
+              </button>
+            </form>
+
+            {bookingSuccessMessage && <p className="success-message">{bookingSuccessMessage}</p>}
+          </section>
+
+          <section className="card">
+            <h2>Price estimate</h2>
+            {bookingPricing.error ? (
+              <p className="error-message">{bookingPricing.error}</p>
+            ) : (
+              <div className="price-box">
+                <p>
+                  <strong>Total Price:</strong> ${bookingPricing.totalPrice}
+                </p>
+                <p>Days: {bookingPricing.days} (${bookingPricing.dayPrice})</p>
+                <p>Hours: {bookingPricing.hours} (${bookingPricing.hourPrice})</p>
+              </div>
+            )}
+
+            <hr />
+
+            <h3>Admin Access</h3>
+            {!isAdmin ? (
+              <form className="admin-login" onSubmit={handleAdminLogin}>
+                <label>
+                  Admin password
+                  <input
+                    type="password"
+                    value={adminPasswordInput}
+                    onChange={(event) => setAdminPasswordInput(event.target.value)}
+                    placeholder="Enter password"
+                  />
+                </label>
+                <button type="submit">Open Requests</button>
+                {adminError && <p className="error-message">{adminError}</p>}
+              </form>
+            ) : (
+              <div>
+                <p>Admin mode is active.</p>
+                <button type="button" onClick={() => setActivePage('requests')}>
+                  Go to Requests
+                </button>
+              </div>
+            )}
+          </section>
+        </main>
+      )}
+
+      {activePage === 'requests' && isAdmin && (
+        <main className="page-grid">
+          <section className="card">
+            <h2>Pending Requests ({pendingRequests.length})</h2>
+            {pendingRequests.length === 0 && <p>No pending requests right now.</p>}
+            {pendingRequests.map((request) => (
+              <article className="request-card" key={request.id}>
+                <p>
+                  <strong>{request.ownerName}</strong> — {request.numDogs} dog(s)
+                </p>
+                <p>
+                  {formatDate(request.startDate)} to {formatDate(request.endDate)}
+                </p>
+                <p>Total: ${request.totalPrice}</p>
+                <p>Dog names: {request.dogNames || 'N/A'}</p>
+                <p>Phone: {request.ownerPhone}</p>
+                <p>Email: {request.ownerEmail}</p>
+                {request.notes && <p>Notes: {request.notes}</p>}
+                <div className="button-row">
+                  <button type="button" onClick={() => updateRequestStatus(request.id, 'accepted')}>
+                    Accept
+                  </button>
+                  <button type="button" onClick={() => updateRequestStatus(request.id, 'declined')}>
+                    Decline
+                  </button>
+                </div>
+              </article>
+            ))}
+          </section>
+
+          <section className="card">
+            <h2>Dog Calendar (Accepted Stays)</h2>
+            {acceptedRequests.length === 0 && <p>No accepted stays yet.</p>}
+            <div className="calendar-list">
+              {acceptedRequests.map((request) => (
+                <article className="calendar-item" key={request.id}>
+                  <h3>{request.ownerName}</h3>
+                  <p>
+                    <strong>Stay:</strong> {formatDate(request.startDate)} – {formatDate(request.endDate)}
+                  </p>
+                  <p>
+                    <strong>Dogs:</strong> {request.numDogs} ({request.dogNames || 'Names not provided'})
+                  </p>
+                </article>
+              ))}
+            </div>
+          </section>
+        </main>
+      )}
+
+      {activePage === 'legacy' && (
+        <main className="legacy-page">
+          <section className="card">
+            <h2>Legacy Doggy Daycare Price Calculator</h2>
+            <p>This is your original calculator, kept as a side page.</p>
+
+            <form className="form-grid" onSubmit={handleLegacySubmit}>
+              <label>
+                Number of pets staying
+                <input
+                  type="number"
+                  min="1"
+                  value={legacyNumDogsInput}
+                  onChange={(event) => setLegacyNumDogsInput(event.target.value)}
+                />
+              </label>
+
+              <label>
+                Start date/time
+                <input
+                  type="datetime-local"
+                  value={legacyDateOne}
+                  onChange={(event) => setLegacyDateOne(event.target.value)}
+                />
+              </label>
+
+              <label>
+                End date/time
+                <input
+                  type="datetime-local"
+                  value={legacyDateTwo}
+                  onChange={(event) => setLegacyDateTwo(event.target.value)}
+                />
+              </label>
+
+              <button className="primary-btn" type="submit">
+                Calculate
+              </button>
+            </form>
+
+            {legacyResult?.error && <p className="error-message">{legacyResult.error}</p>}
+
+            {legacyResult && !legacyResult.error && (
+              <div className="price-box">
+                <p>
+                  <strong>Total Price:</strong> ${legacyResult.totalPrice}
+                </p>
+                <p>Days: {legacyResult.days} (${legacyResult.dayPrice})</p>
+                <p>Hours: {legacyResult.hours} (${legacyResult.hourPrice})</p>
+              </div>
+            )}
+          </section>
+        </main>
+      )}
+    </div>
   )
 }
 
